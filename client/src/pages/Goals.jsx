@@ -103,8 +103,8 @@ function GoalCard({ g, onEdit, onDelete, index }) {
       {(g.deadline || g.startDate) && (
         <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
           <Clock size={12} />
-          {g.startDate && <span>Started {new Date(g.startDate).toLocaleDateString()}</span>}
-          {g.deadline && <span>· Due {new Date(g.deadline).toLocaleDateString()}</span>}
+          {g.startDate && <span>Started {new Date(g.startDate).toLocaleDateString(undefined, { timeZone: 'UTC' })}</span>}
+          {g.deadline && <span>· Due {new Date(g.deadline).toLocaleDateString(undefined, { timeZone: 'UTC' })}</span>}
         </div>
       )}
     </motion.div>
@@ -152,16 +152,18 @@ export default function Goals() {
     setModalOpen(true);
   };
 
-  const toPayload = () => {
-    const p = { title: form.title.trim(), metric: form.metric, target: Number(form.target), status: form.status };
-    const filter = {};
-    if (form.difficulty) filter.difficulty = form.difficulty;
-    if (form.topic.trim()) filter.topic = form.topic.trim();
-    if (Object.keys(filter).length) p.filter = filter;
-    if (form.startDate) p.startDate = new Date(form.startDate).toISOString();
-    if (form.deadline)  p.deadline = new Date(form.deadline).toISOString();
-    return p;
-  };
+  const toPayload = () => ({
+    title: form.title.trim(),
+    metric: form.metric,
+    target: Number(form.target),
+    status: form.status,
+    filter: {
+      difficulty: form.difficulty || null,
+      topic: form.topic.trim() || null,
+    },
+    startDate: form.startDate ? new Date(form.startDate).toISOString() : null,
+    deadline: form.deadline ? new Date(form.deadline).toISOString() : null,
+  });
 
   const save = async (e) => {
     e.preventDefault();

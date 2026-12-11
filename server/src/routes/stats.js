@@ -24,5 +24,6 @@ router.get('/heatmap', validate(yearSchema), ctrl.heatmap);
 router.get('/topics', ctrl.topics);
 router.get('/weekly', validate(weeksSchema), ctrl.weekly);
 router.get('/difficulty', ctrl.difficulty);
+router.get('/insights', ctrl.insights);
 
 export default router;

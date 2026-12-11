@@ -6,6 +6,7 @@ const api = axios.create({
 });
 
 let accessToken = null;
+let onAuthFailure = null;
 
 export function setAccessToken(token) {
   accessToken = token;
@@ -13,6 +14,10 @@ export function setAccessToken(token) {
 
 export function getAccessToken() {
   return accessToken;
+}
+
+export function setOnAuthFailure(handler) {
+  onAuthFailure = handler;
 }
 
 api.interceptors.request.use((config) => {
@@ -37,7 +42,13 @@ api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config;
-    if (error.response?.status === 401 && !original._retry) {
+    const reqUrl = original?.url || '';
+    const isAuthEndpoint =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/register') ||
+      reqUrl.includes('/auth/refresh') ||
+      reqUrl.includes('/auth/logout');
+    if (error.response?.status === 401 && original && !original._retry && !isAuthEndpoint) {
       original._retry = true;
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
@@ -61,6 +72,7 @@ api.interceptors.response.use(
       } catch (e) {
         flushQueue(e, null);
         setAccessToken(null);
+        onAuthFailure?.();
         throw e;
       } finally {
         isRefreshing = false;

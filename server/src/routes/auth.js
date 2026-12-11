@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { validate } from '../middleware/validate.js';
 import { requireAuth } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
+import { isValidTimeZone } from '../services/streak.js';
 import * as ctrl from '../controllers/authController.js';
 
 const router = Router();
@@ -26,7 +27,7 @@ const updateMeSchema = z.object({
   body: z.object({
     bio: z.string().max(500).optional(),
     avatar: z.string().max(2000).optional(),
-    timezone: z.string().min(1).max(100).optional(),
+    timezone: z.string().min(1).max(100).refine(isValidTimeZone, 'Invalid IANA timezone').optional(),
     handles: z
       .object({
         leetcode: z.string().max(100).optional(),

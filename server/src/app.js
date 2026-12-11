@@ -15,6 +15,8 @@ import publicRoutes from './routes/public.js';
 
 export function createApp() {
   const app = express();
+  // Trust 1 reverse-proxy hop (Render / Railway / Vercel) so rate limits key on real client IP.
+  app.set('trust proxy', 1);
   app.use(helmet());
   app.use(
     cors({

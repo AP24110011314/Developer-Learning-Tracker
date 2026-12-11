@@ -10,6 +10,10 @@ const statusMap = {
   solved:  'badge-solved',
   revisit: 'badge-revisit',
   stuck:   'badge-stuck',
+  green:   'badge-solved',
+  amber:   'badge-revisit',
+  cyan:    'bg-cyan-100 text-cyan-800',
+  default: 'bg-[var(--bg-input)] text-[var(--text-secondary)] border border-[var(--border)]',
 };
 
 const dotColorMap = {

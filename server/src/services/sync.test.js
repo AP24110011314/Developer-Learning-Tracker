@@ -47,7 +47,7 @@ describe('leetcode mapEntryToProblem', () => {
       difficulty: 'easy',
       url: 'https://leetcode.com/problems/two-sum/',
     });
-    expect(p.topics).toEqual(['Array']);
+    expect(p.topics).toEqual(['array']);
   });
 
   test('missing detail falls back to medium', () => {

@@ -14,6 +14,9 @@ const problemSchema = new mongoose.Schema(
     solvedAt: { type: Date, default: Date.now },
     source: { type: String, enum: ['manual', 'sync'], default: 'manual' },
     externalId: { type: String, default: undefined },
+    detailPending: { type: Boolean, default: false },
+    nextReviewAt: { type: Date, default: null },
+    reviewCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );
@@ -28,5 +31,6 @@ problemSchema.index(
   }
 );
 problemSchema.index({ user: 1, solvedAt: -1 });
+problemSchema.index({ user: 1, nextReviewAt: 1 });
 
 export const Problem = mongoose.model('Problem', problemSchema);

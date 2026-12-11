@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Plus, Edit3, Trash2, GitBranch, Globe, Star, Code2, Layers } from 'lucide-react';
 import api from '../api.js';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
+import { isSafeHttpUrl } from '../utils/url.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Modal } from '../components/ui/Modal.jsx';
 import { Input, Select, Textarea } from '../components/ui/Input.jsx';
@@ -92,9 +93,9 @@ function ProjectCard({ p, onEdit, onDelete, index }) {
           </p>
         )}
 
-        {(p.repoUrl || p.liveUrl) && (
+        {(isSafeHttpUrl(p.repoUrl) || isSafeHttpUrl(p.liveUrl)) && (
           <div className="flex gap-3 pt-1 border-t border-[var(--border)]">
-            {p.repoUrl && (
+            {isSafeHttpUrl(p.repoUrl) && (
               <a
                 href={p.repoUrl}
                 target="_blank"
@@ -104,7 +105,7 @@ function ProjectCard({ p, onEdit, onDelete, index }) {
                 <GitBranch size={13} /> Repository
               </a>
             )}
-            {p.liveUrl && (
+            {isSafeHttpUrl(p.liveUrl) && (
               <a
                 href={p.liveUrl}
                 target="_blank"
@@ -187,7 +188,11 @@ export default function Projects() {
       setModalOpen(false);
       fetchProjects();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Save failed');
+      const data = err.response?.data;
+      const details = data?.errors
+        ? Object.values(data.errors).flat().filter((m) => typeof m === 'string').join('; ')
+        : '';
+      toast.error(details || data?.message || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -330,8 +335,14 @@ export default function Projects() {
             rows={2}
           />
           <label className="flex items-center gap-3 cursor-pointer group">
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={!!form.featured}
+              onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+            />
             <div
-              onClick={() => setForm({ ...form, featured: !form.featured })}
+              aria-hidden="true"
               className={`w-10 h-5 rounded-full transition-colors relative ${form.featured ? 'bg-primary-500' : 'bg-[var(--border-strong)]'}`}
             >
               <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${form.featured ? 'translate-x-5' : 'translate-x-0.5'}`} />

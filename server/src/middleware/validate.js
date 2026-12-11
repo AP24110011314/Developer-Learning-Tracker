@@ -1,3 +1,22 @@
+import { z } from 'zod';
+
+export function isHttpUrl(value) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return true;
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export const optionalHttpUrl = z
+  .string()
+  .max(2000)
+  .refine(isHttpUrl, 'URL must use http:// or https://')
+  .optional();
+
 export function validate(schema) {
   return (req, res, next) => {
     const result = schema.safeParse({

@@ -10,18 +10,27 @@ router.use(requireAuth);
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid id');
 
+const dateOrClear = z
+  .string()
+  .datetime({ offset: true })
+  .or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+  .or(z.literal(''))
+  .nullable()
+  .optional();
+
 const goalBody = z.object({
   title: z.string().min(1).max(200),
   metric: z.enum(['problems', 'streak', 'projects']),
   target: z.number().int().min(1).max(100000),
   filter: z
     .object({
-      difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
-      topic: z.string().max(100).optional(),
+      difficulty: z.enum(['easy', 'medium', 'hard']).or(z.literal('')).nullable().optional(),
+      topic: z.string().max(100).nullable().optional(),
     })
+    .nullable()
     .optional(),
-  startDate: z.string().datetime({ offset: true }).optional(),
-  deadline: z.string().datetime({ offset: true }).optional(),
+  startDate: dateOrClear,
+  deadline: dateOrClear,
   status: z.enum(['active', 'completed', 'archived']).optional(),
 });
 

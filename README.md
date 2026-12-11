@@ -24,11 +24,20 @@ solves, and share a public profile.
 
 - **Auth** — register/login with short-lived JWT access tokens (15 min) +
   httpOnly refresh cookies (7 days), bcrypt hashing, auto-refresh interceptor.
-- **Problem logging** — CRUD with filters (difficulty, topic, status, date
-  range) and pagination. Everything is scoped to the logged-in user.
-- **Stats & streaks** — streaks computed from solve dates in your timezone
-  (never stored); overview cards, difficulty donut, topic bars, weekly line
-  chart, GitHub-style activity heatmap.
+- **Problem logging** — CRUD with filters (search, difficulty, topic, status,
+  inclusive timezone-aware date range), sorting (date, difficulty, time spent),
+  pagination, table/card views, and CSV export/import (preview, validation,
+  duplicate skipping, formula-injection guard). Everything is scoped to the logged-in user.
+- **Spaced-repetition revision queue** — problems marked `revisit` or `stuck`
+  track `nextReviewAt` and `reviewCount` (`1, 3, 7, 21` days on review, resets
+  to `1` day on forgot, without altering `solvedAt`) with a Dashboard **Due Today** card.
+- **Stats, insights & streaks** — streaks computed from solve dates in your timezone
+  (never stored); overview cards, difficulty donut, topic bar/radar, weekly area
+  chart, GitHub-style activity heatmap, **Platform Stats** card (LeetCode difficulty
+  breakdown + Codeforces rating separate from logged counts), and **Learning Insights**
+  (weakest topics, average time by difficulty, 3 problems to retry).
+- **Topic canonicalization** — normalizes casing/aliases (`Array` / `arrays` → `array`,
+  `dp` → `dynamic programming`) across manual logging, CSV import, sync, and goals.
 - **Goals** — CRUD; progress computed live on every read (problems matched by
   filter/date range, current streak, or project count).
 - **Projects** — CRUD with stack tags, repo/live links, learnings, featured flag.
@@ -67,6 +76,16 @@ npm run dev            # http://localhost:5173
 
 Run tests: `npm test` inside `server/`.
 
+### Topic cleanup migration (if upgrading existing data)
+
+To normalize existing `Problem.topics` and `Goal.filter.topic` records (`Array`/`arrays` → `array`, `dp` → `dynamic programming`):
+
+```bash
+cd server
+node src/scripts/normalizeTopics.js          # dry-run preview
+node src/scripts/normalizeTopics.js --apply  # apply idempotent updates
+```
+
 ## Environment variables
 
 ### Server (`server/.env`)
@@ -101,13 +120,19 @@ All responses are `{ message, errors? }` on errors. Authenticated routes take
 | `POST /api/auth/refresh` | cookie | Rotate tokens |
 | `POST /api/auth/logout` | no | Clear refresh cookie |
 | `GET/PATCH /api/auth/me` | yes | Current user / update profile & handles |
-| `GET/POST /api/problems` | yes | List (filters + pagination) / create |
+| `GET/POST /api/problems` | yes | List (filters, sorting, pagination) / create |
+| `GET /api/problems/due` | yes | List `revisit` / `stuck` problems due today |
+| `POST /api/problems/:id/review` | yes | Record `reviewed` (`1,3,7,21`d) or `forgot` (`1`d) |
+| `GET /api/problems/export` | yes | Export filtered problems as CSV (formula-safe) |
+| `POST /api/problems/import/preview` | yes | Preview CSV import rows, duplicates & validation errors |
+| `POST /api/problems/import` | yes | Import valid CSV rows, skipping duplicates |
 | `GET/PUT/DELETE /api/problems/:id` | yes | Read / update / delete (owner only) |
 | `GET /api/stats/overview` | yes | Totals, streaks, this-week |
 | `GET /api/stats/heatmap?year=` | yes | Per-day solve counts |
 | `GET /api/stats/topics` | yes | Topic counts |
 | `GET /api/stats/weekly?weeks=` | yes | Solved per week |
 | `GET /api/stats/difficulty` | yes | Counts by difficulty |
+| `GET /api/stats/insights` | yes | Weakest topics, avg time by difficulty, 3 retry problems |
 | `GET/POST /api/goals`, `GET/PUT/DELETE /api/goals/:id` | yes | Goals (progress computed on read) |
 | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/:id` | yes | Projects |
 | `POST /api/sync/:platform` | yes | Sync `codeforces`/`leetcode` (cooldown) |
@@ -118,6 +143,9 @@ All responses are `{ message, errors? }` on errors. Authenticated routes take
 
 - **Client** — deploy `client/` on Vercel. `client/vercel.json` contains the SPA
   rewrite (`/(.*)` → `/index.html`) so React Router routes work on refresh.
+  If your backend is hosted on a different origin and Safari/Incognito blocks
+  third-party refresh cookies, add a `/api/:path*` rewrite to your backend URL
+  before the SPA rewrite in `client/vercel.json` and set `VITE_API_URL=/api`.
 - **Server** — deploy `server/` on **Render or Railway** (Node service with the
-  env vars above plus a MongoDB Atlas `MONGODB_URI`). The daily sync cron runs
-  inside the server process, so no extra worker is needed.
+  env vars above plus a MongoDB Atlas `MONGODB_URI`). `trust proxy` is enabled
+  for 1 proxy hop, and the daily sync cron runs inside the server process.

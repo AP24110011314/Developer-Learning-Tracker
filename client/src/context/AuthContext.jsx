@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api, { setAccessToken, getAccessToken } from '../api.js';
+import api, { setAccessToken, getAccessToken, setOnAuthFailure } from '../api.js';
 
 const AuthContext = createContext(null);
 
@@ -20,7 +20,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    setOnAuthFailure(() => setUser(null));
     restore();
+    return () => setOnAuthFailure(null);
   }, [restore]);
 
   const register = async ({ username, email, password }) => {

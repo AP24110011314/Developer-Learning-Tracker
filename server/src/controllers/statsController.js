@@ -39,3 +39,11 @@ export async function difficulty(req, res, next) {
     next(err);
   }
 }
+
+export async function insights(req, res, next) {
+  try {
+    res.json(await service.getInsights(req.user.id));
+  } catch (err) {
+    next(err);
+  }
+}

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { normalizeTopics } from './topics.js';
 
 const LC_GRAPHQL = 'https://leetcode.com/graphql';
 const TIMEOUT_MS = 10000;
@@ -62,10 +63,11 @@ export function mapEntryToProblem(entry, detail) {
     title: entry.title,
     url: `https://leetcode.com/problems/${entry.titleSlug}/`,
     difficulty: diff === 'easy' ? 'easy' : diff === 'hard' ? 'hard' : 'medium',
-    topics: (detail?.topicTags || []).map((t) => t.name).filter(Boolean),
+    topics: normalizeTopics((detail?.topicTags || []).map((t) => t.name)),
     status: 'solved',
     solvedAt: new Date(Number(entry.timestamp) * 1000),
     source: 'sync',
+    detailPending: !detail,
   };
 }
 

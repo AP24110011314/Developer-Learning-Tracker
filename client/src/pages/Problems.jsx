@@ -3,10 +3,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
   Plus, LayoutGrid, LayoutList, Filter, Search, ExternalLink,
-  Edit3, Trash2, ChevronLeft, ChevronRight, X,
+  Edit3, Trash2, ChevronLeft, ChevronRight, X, Download, Upload,
 } from 'lucide-react';
 import api from '../api.js';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
+import { isSafeHttpUrl } from '../utils/url.js';
 import { Button } from '../components/ui/Button.jsx';
 import { Badge, TopicTag } from '../components/ui/Badge.jsx';
 import { Card, CardBody } from '../components/ui/Card.jsx';
@@ -29,6 +30,14 @@ const VIEW_TABS = [
   { id: 'card',  label: 'Cards', icon: LayoutGrid },
 ];
 
+function toLocalDatetimeValue(dateInput) {
+  if (!dateInput) return '';
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function ProblemCard({ p, onEdit, onDelete, onStatusChange }) {
   return (
     <motion.div
@@ -40,7 +49,7 @@ function ProblemCard({ p, onEdit, onDelete, onStatusChange }) {
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          {p.url ? (
+          {isSafeHttpUrl(p.url) ? (
             <a
               href={p.url}
               target="_blank"
@@ -121,7 +130,7 @@ function TableRow({ p, onEdit, onDelete, onStatusChange }) {
       className="border-t border-[var(--border)] hover:bg-[var(--bg-card-hover)] transition-colors group"
     >
       <td className="px-3 sm:px-4 py-3 text-sm max-w-xs">
-        {p.url ? (
+        {isSafeHttpUrl(p.url) ? (
           <a
             href={p.url}
             target="_blank"
@@ -164,6 +173,9 @@ function TableRow({ p, onEdit, onDelete, onStatusChange }) {
       <td className="px-3 sm:px-4 py-3 text-xs text-[var(--text-muted)] whitespace-nowrap">
         {p.solvedAt ? new Date(p.solvedAt).toLocaleDateString() : '—'}
       </td>
+      <td className="px-3 sm:px-4 py-3 text-xs text-[var(--text-muted)] whitespace-nowrap">
+        {p.timeMinutes > 0 ? `${p.timeMinutes}m` : '—'}
+      </td>
       <td className="px-3 sm:px-4 py-3 whitespace-nowrap">
         <div className="flex gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
           <button
@@ -190,7 +202,10 @@ export default function Problems() {
   useDocumentTitle('Problems');
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
-  const [filters, setFilters] = useState({ difficulty: '', status: '', q: '', from: '', to: '', page: 1, limit: 20 });
+  const [availableTopics, setAvailableTopics] = useState([]);
+  const [filters, setFilters] = useState({
+    difficulty: '', status: '', topic: '', q: '', from: '', to: '', sort: 'date_desc', page: 1, limit: 20,
+  });
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -199,8 +214,16 @@ export default function Problems() {
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 'card' : 'table'));
   const [searchInput, setSearchInput] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importCsvText, setImportCsvText] = useState('');
+  const [importPreview, setImportPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
   const searchRef = useRef(null);
   const debounceTimer = useRef(null);
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -208,13 +231,13 @@ export default function Problems() {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
       if (e.key === 'n' || e.key === 'N') openAdd();
       if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); }
-      if (e.key === 'Escape') { setModalOpen(false); setDeleteTarget(null); }
+      if (e.key === 'Escape') { setModalOpen(false); setDeleteTarget(null); setImportModalOpen(false); }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const fetchProblems = useCallback(async (f = filters) => {
+  const fetchProblems = useCallback(async (f = filtersRef.current) => {
     setLoading(true);
     try {
       const params = {};
@@ -229,10 +252,23 @@ export default function Problems() {
     }
   }, []);
 
-  useEffect(() => { fetchProblems(); }, []);
+  const fetchTopics = useCallback(async () => {
+    try {
+      const { data } = await api.get('/stats/topics');
+      setAvailableTopics((data || []).map((t) => t.topic).filter(Boolean));
+    } catch {
+      // Non-blocking: filter still works even if topics fail to load
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchProblems(filtersRef.current);
+    fetchTopics();
+  }, [fetchProblems, fetchTopics]);
 
   const applyFilters = (patch = {}) => {
     const f = { ...filters, ...patch, page: 1 };
+    filtersRef.current = f;
     setFilters(f);
     fetchProblems(f);
   };
@@ -255,6 +291,7 @@ export default function Problems() {
   const changePage = (delta) => {
     const next = Math.min(Math.max(1, filters.page + delta), Math.max(1, meta.totalPages));
     const f = { ...filters, page: next };
+    filtersRef.current = f;
     setFilters(f);
     fetchProblems(f);
   };
@@ -272,7 +309,7 @@ export default function Problems() {
       status: p.status || 'solved',
       timeMinutes: p.timeMinutes ?? '',
       notes: p.notes || '',
-      solvedAt: p.solvedAt ? new Date(p.solvedAt).toISOString().slice(0, 16) : '',
+      solvedAt: toLocalDatetimeValue(p.solvedAt),
     });
     setModalOpen(true);
   };
@@ -283,12 +320,12 @@ export default function Problems() {
       platform: form.platform || 'other',
       difficulty: form.difficulty,
       status: form.status,
+      url: form.url.trim(),
+      topics: form.topics.split(',').map((t) => t.trim()).filter(Boolean),
+      timeMinutes: form.timeMinutes === '' ? 0 : Number(form.timeMinutes),
+      notes: form.notes,
     };
-    if (form.url)       payload.url = form.url;
-    if (form.topics)    payload.topics = form.topics.split(',').map((t) => t.trim()).filter(Boolean);
-    if (form.timeMinutes !== '') payload.timeMinutes = Number(form.timeMinutes);
-    if (form.notes)     payload.notes = form.notes;
-    if (form.solvedAt)  payload.solvedAt = new Date(form.solvedAt).toISOString();
+    if (form.solvedAt) payload.solvedAt = new Date(form.solvedAt).toISOString();
     return payload;
   };
 
@@ -304,9 +341,14 @@ export default function Problems() {
         toast.success('Problem added!');
       }
       setModalOpen(false);
-      fetchProblems();
+      fetchProblems(filtersRef.current);
+      fetchTopics();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Save failed');
+      const data = err.response?.data;
+      const details = data?.errors
+        ? Object.values(data.errors).flat().filter((m) => typeof m === 'string').join('; ')
+        : '';
+      toast.error(details || data?.message || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -317,7 +359,8 @@ export default function Problems() {
       await api.delete(`/problems/${deleteTarget._id}`);
       toast.success('Problem deleted');
       setDeleteTarget(null);
-      fetchProblems();
+      fetchProblems(filtersRef.current);
+      fetchTopics();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Delete failed');
     }
@@ -325,11 +368,85 @@ export default function Problems() {
 
   const onStatusChange = async (p, newStatus) => {
     try {
-      await api.put(`/problems/${p._id}`, { ...p, topics: p.topics, status: newStatus });
+      await api.put(`/problems/${p._id}`, { status: newStatus });
       toast.success(`Marked as ${newStatus}`);
-      fetchProblems();
+      fetchProblems(filtersRef.current);
     } catch {
       toast.error('Failed to update status');
+    }
+  };
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const params = {};
+      for (const [k, v] of Object.entries(filtersRef.current)) {
+        if (k !== 'page' && k !== 'limit' && v !== '' && v != null) params[k] = v;
+      }
+      const { data } = await api.get('/problems/export', { params, responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8;' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bigo-problems.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Exported CSV');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const openImportModal = () => {
+    setImportCsvText('');
+    setImportPreview(null);
+    setImportModalOpen(true);
+  };
+
+  const runPreview = async (csvText) => {
+    if (!csvText.trim()) {
+      setImportPreview(null);
+      return;
+    }
+    setPreviewLoading(true);
+    try {
+      const { data } = await api.post('/problems/import/preview', { csv: csvText });
+      setImportPreview(data);
+    } catch (err) {
+      setImportPreview(null);
+      toast.error(err.response?.data?.message || 'Failed to parse CSV');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleCsvFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setImportCsvText(text);
+    await runPreview(text);
+  };
+
+  const confirmImportCsv = async () => {
+    if (!importCsvText.trim()) return;
+    setImporting(true);
+    try {
+      const { data } = await api.post('/problems/import', { csv: importCsvText });
+      toast.success(
+        `Imported ${data.imported} ${data.imported === 1 ? 'problem' : 'problems'}` +
+        (data.skippedDuplicates ? ` (${data.skippedDuplicates} duplicates skipped)` : '')
+      );
+      setImportModalOpen(false);
+      fetchProblems(filtersRef.current);
+      fetchTopics();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Import failed');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -337,7 +454,11 @@ export default function Problems() {
   const activeFilters = Object.entries({
     difficulty: filters.difficulty,
     status: filters.status,
+    topic: filters.topic,
+    from: filters.from,
+    to: filters.to,
     q: filters.q,
+    sort: filters.sort !== 'date_desc' ? filters.sort : '',
   })
     .filter(([, v]) => v)
     .map(([k, v]) => ({ key: k, value: v }));
@@ -352,11 +473,21 @@ export default function Problems() {
             {meta.total} {meta.total === 1 ? 'problem' : 'problems'} logged
           </p>
         </div>
-        <Button onClick={openAdd} id="add-problem-btn" className="shadow-md shadow-primary-500/20">
-          <Plus size={16} />
-          <span>Add Problem</span>
-          <span className="hidden sm:inline bg-white/20 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-md ml-1">N</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={openImportModal} id="import-csv-btn">
+            <Upload size={15} />
+            <span>Import CSV</span>
+          </Button>
+          <Button variant="secondary" size="sm" onClick={handleExportCsv} loading={exporting} id="export-csv-btn">
+            <Download size={15} />
+            <span>Export CSV</span>
+          </Button>
+          <Button onClick={openAdd} id="add-problem-btn" className="shadow-md shadow-primary-500/20">
+            <Plus size={16} />
+            <span>Add Problem</span>
+            <span className="hidden sm:inline bg-white/20 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-md ml-1">N</span>
+          </Button>
+        </div>
       </div>
 
       {/* Quick-add search + filters */}
@@ -437,13 +568,75 @@ export default function Problems() {
             <button
               onClick={() => {
                 setSearchInput('');
-                applyFilters({ difficulty: '', status: '', q: '' });
+                applyFilters({ difficulty: '', status: '', topic: '', q: '', from: '', to: '', sort: 'date_desc' });
               }}
               className="text-xs text-[var(--text-muted)] hover:text-rose-500 flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-500/10 transition-colors ml-auto font-medium shrink-0"
             >
               <X size={13} /> Reset
             </button>
           )}
+        </div>
+
+        {/* Topic, Date Range & Sort controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-[var(--border)]">
+          <div>
+            <label htmlFor="filter-topic" className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+              Topic
+            </label>
+            <select
+              id="filter-topic"
+              value={filters.topic}
+              onChange={(e) => applyFilters({ topic: e.target.value })}
+              className="w-full h-9 px-2.5 bg-[var(--bg-input)] border border-[var(--border)] rounded-lg text-xs text-[var(--text-primary)] focus:outline-none focus:border-primary-500"
+            >
+              <option value="">All topics</option>
+              {availableTopics.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="filter-from" className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+              From date
+            </label>
+            <input
+              id="filter-from"
+              type="date"
+              value={filters.from}
+              onChange={(e) => applyFilters({ from: e.target.value })}
+              className="w-full h-9 px-2.5 bg-[var(--bg-input)] border border-[var(--border)] rounded-lg text-xs text-[var(--text-primary)] focus:outline-none focus:border-primary-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="filter-to" className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+              To date
+            </label>
+            <input
+              id="filter-to"
+              type="date"
+              value={filters.to}
+              onChange={(e) => applyFilters({ to: e.target.value })}
+              className="w-full h-9 px-2.5 bg-[var(--bg-input)] border border-[var(--border)] rounded-lg text-xs text-[var(--text-primary)] focus:outline-none focus:border-primary-500"
+            />
+          </div>
+          <div>
+            <label htmlFor="filter-sort" className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+              Sort by
+            </label>
+            <select
+              id="filter-sort"
+              value={filters.sort}
+              onChange={(e) => applyFilters({ sort: e.target.value })}
+              className="w-full h-9 px-2.5 bg-[var(--bg-input)] border border-[var(--border)] rounded-lg text-xs text-[var(--text-primary)] focus:outline-none focus:border-primary-500"
+            >
+              <option value="date_desc">Date: Newest first</option>
+              <option value="date_asc">Date: Oldest first</option>
+              <option value="difficulty_asc">Difficulty: Easy → Hard</option>
+              <option value="difficulty_desc">Difficulty: Hard → Easy</option>
+              <option value="time_desc">Time spent: Longest</option>
+              <option value="time_asc">Time spent: Shortest</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -478,6 +671,7 @@ export default function Problems() {
                   <th className="px-3 sm:px-4 py-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide whitespace-nowrap">Status</th>
                   <th className="px-3 sm:px-4 py-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide whitespace-nowrap">Topics</th>
                   <th className="px-3 sm:px-4 py-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide whitespace-nowrap">Date</th>
+                  <th className="px-3 sm:px-4 py-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide whitespace-nowrap">Time</th>
                   <th className="px-3 sm:px-4 py-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide whitespace-nowrap sr-only">Actions</th>
                 </tr>
               </thead>
@@ -610,6 +804,105 @@ export default function Problems() {
         <div className="flex gap-3 justify-end">
           <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Cancel</Button>
           <Button variant="danger" onClick={confirmDelete}>Delete</Button>
+        </div>
+      </Modal>
+
+      {/* Import CSV Modal */}
+      <Modal open={importModalOpen} onClose={() => setImportModalOpen(false)} title="Import Problems from CSV" size="lg">
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="csv-file-input" className="block text-xs font-semibold text-[var(--text-secondary)]">
+              Choose a CSV file (columns: title, platform, url, difficulty, topics, status, timeMinutes, solvedAt, notes)
+            </label>
+            <input
+              id="csv-file-input"
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleCsvFileChange}
+              className="block w-full text-xs text-[var(--text-secondary)] file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-[var(--border)] file:bg-[var(--bg-input)] file:text-xs file:font-semibold file:text-[var(--text-primary)] hover:file:bg-[var(--bg-card-hover)]"
+            />
+          </div>
+
+          <Textarea
+            id="csv-text-input"
+            label="Or paste CSV content"
+            placeholder="title,platform,url,difficulty,topics,status,timeMinutes,solvedAt,notes"
+            value={importCsvText}
+            onChange={(e) => {
+              setImportCsvText(e.target.value);
+              setImportPreview(null);
+            }}
+            rows={5}
+          />
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-muted)]">
+              Duplicates (matching title & platform) are skipped automatically.
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={previewLoading}
+              disabled={!importCsvText.trim()}
+              onClick={() => runPreview(importCsvText)}
+            >
+              Preview Rows
+            </Button>
+          </div>
+
+          {importPreview && (
+            <div className="space-y-3 border-t border-[var(--border)] pt-3">
+              <div className="flex flex-wrap gap-2 text-xs">
+                <Badge variant="green">{importPreview.validCount} valid</Badge>
+                <Badge variant="amber">{importPreview.duplicateCount} duplicates skipped</Badge>
+                <Badge variant={importPreview.errorCount > 0 ? 'hard' : 'default'}>
+                  {importPreview.errorCount} errors
+                </Badge>
+              </div>
+
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-[var(--border)]">
+                <table className="w-full text-xs">
+                  <thead className="bg-[var(--bg-input)] sticky top-0">
+                    <tr className="text-left text-[var(--text-muted)]">
+                      <th className="px-3 py-2">Row</th>
+                      <th className="px-3 py-2">Title</th>
+                      <th className="px-3 py-2">State</th>
+                      <th className="px-3 py-2">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {importPreview.rows.map((r) => (
+                      <tr key={r.rowNumber}>
+                        <td className="px-3 py-2 text-[var(--text-muted)]">#{r.rowNumber}</td>
+                        <td className="px-3 py-2 font-medium text-[var(--text-primary)]">{r.title}</td>
+                        <td className="px-3 py-2">
+                          <Badge variant={r.state === 'valid' ? 'green' : r.state === 'duplicate' ? 'amber' : 'hard'}>
+                            {r.state}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-[var(--text-secondary)]">
+                          {r.errors.length > 0 ? r.errors.join('; ') : `${r.difficulty} · ${r.status}`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-3 justify-end pt-2">
+            <Button type="button" variant="secondary" onClick={() => setImportModalOpen(false)}>Cancel</Button>
+            <Button
+              type="button"
+              loading={importing}
+              disabled={!importPreview || importPreview.validCount === 0}
+              onClick={confirmImportCsv}
+            >
+              Import {importPreview ? importPreview.validCount : 0} Problems
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>

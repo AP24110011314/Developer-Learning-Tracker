@@ -5,16 +5,35 @@ import { fetchCodeforces } from './codeforces.js';
 import { fetchLeetcode } from './leetcode.js';
 import { normalizeHandle } from './handles.js';
 
-/** Upsert synced problems so reruns never create duplicates. */
+/** Upsert synced problems so reruns never create duplicates, and repair pending details. */
 async function upsertProblems(userId, problems) {
   if (problems.length === 0) return { upserted: 0 };
-  const ops = problems.map((p) => ({
-    updateOne: {
-      filter: { user: userId, platform: p.platform, externalId: p.externalId },
-      update: { $setOnInsert: { ...p, user: userId } },
-      upsert: true,
-    },
-  }));
+  const ops = [];
+  for (const p of problems) {
+    ops.push({
+      updateOne: {
+        filter: { user: userId, platform: p.platform, externalId: p.externalId },
+        update: { $setOnInsert: { ...p, user: userId } },
+        upsert: true,
+      },
+    });
+    // If an earlier sync failed to fetch details (stored with detailPending: true),
+    // repair only difficulty & topics once details succeed, preserving notes & status.
+    if (p.detailPending === false) {
+      ops.push({
+        updateOne: {
+          filter: { user: userId, platform: p.platform, externalId: p.externalId, detailPending: true },
+          update: {
+            $set: {
+              difficulty: p.difficulty,
+              topics: p.topics,
+              detailPending: false,
+            },
+          },
+        },
+      });
+    }
+  }
   const res = await Problem.bulkWrite(ops, { ordered: false });
   return { upserted: res.upsertedCount };
 }

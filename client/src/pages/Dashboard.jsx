@@ -6,13 +6,16 @@ import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from 'recharts';
 import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
 import {
   Flame, Trophy, TrendingUp, Plus, ArrowRight, Code2,
-  ExternalLink, Target, Play, BarChart3, Radio
+  ExternalLink, Target, Play, CheckCircle2, RotateCcw, CalendarClock,
+  Clock, AlertCircle,
 } from 'lucide-react';
 import api from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
+import { isSafeHttpUrl } from '../utils/url.js';
 import Heatmap from '../components/Heatmap.jsx';
 import { StatCard } from '../components/ui/Card.jsx';
 import { SkeletonStatCards } from '../components/ui/Skeleton.jsx';
@@ -73,6 +76,10 @@ export default function Dashboard() {
   const [heatmap, setHeatmap] = useState({});
   const [recentProblem, setRecentProblem] = useState(null);
   const [weeklyGoal, setWeeklyGoal] = useState(null);
+  const [dueProblems, setDueProblems] = useState([]);
+  const [platformStats, setPlatformStats] = useState([]);
+  const [insights, setInsights] = useState(null);
+  const [reviewingId, setReviewingId] = useState(null);
   const [topicChartType, setTopicChartType] = useState('bar'); // 'bar' | 'radar'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -80,7 +87,7 @@ export default function Dashboard() {
   useEffect(() => {
     (async () => {
       try {
-        const [o, d, t, w, h, pRes, gRes] = await Promise.all([
+        const [o, d, t, w, h, pRes, gRes, dueRes, syncRes, insRes] = await Promise.all([
           api.get('/stats/overview'),
           api.get('/stats/difficulty'),
           api.get('/stats/topics'),
@@ -88,6 +95,9 @@ export default function Dashboard() {
           api.get('/stats/heatmap'),
           api.get('/problems', { params: { limit: 1 } }).catch(() => ({ data: { items: [] } })),
           api.get('/goals').catch(() => ({ data: [] })),
+          api.get('/problems/due').catch(() => ({ data: { items: [], total: 0 } })),
+          api.get('/sync/status').catch(() => ({ data: [] })),
+          api.get('/stats/insights').catch(() => ({ data: null })),
         ]);
         setOverview(o.data);
         setDifficulty(d.data);
@@ -101,6 +111,9 @@ export default function Dashboard() {
           const goal = gRes.data.find((g) => g.metric === 'problems') || gRes.data[0];
           setWeeklyGoal(goal);
         }
+        setDueProblems(dueRes.data?.items || []);
+        setPlatformStats(Array.isArray(syncRes.data) ? syncRes.data : []);
+        setInsights(insRes.data || null);
       } catch (err) {
         setError(err.response?.data?.message || 'Failed to load stats');
       } finally {
@@ -108,6 +121,23 @@ export default function Dashboard() {
       }
     })();
   }, []);
+
+  const handleReview = async (id, outcome) => {
+    setReviewingId(id);
+    try {
+      const { data } = await api.post(`/problems/${id}/review`, { outcome });
+      setDueProblems((prev) => prev.filter((p) => p._id !== id));
+      toast.success(
+        outcome === 'forgot'
+          ? 'Reset — next review in 1 day'
+          : `Reviewed! Next review in ${data.intervalDays} ${data.intervalDays === 1 ? 'day' : 'days'}`
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save review');
+    } finally {
+      setReviewingId(null);
+    }
+  };
 
   const donut = difficulty
     ? [
@@ -314,6 +344,325 @@ export default function Dashboard() {
           )}
         </motion.div>
       </div>
+
+      {/* ── Due today (Revision queue) ───────────────────────────── */}
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, delay: 0.19 }}
+        className="card p-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-1 h-5 rounded-full bg-gradient-to-b from-amber-500 to-rose-500" />
+            <h2 className="font-bold text-[var(--text-primary)]">Due Today</h2>
+            <Badge variant={dueProblems.length > 0 ? 'amber' : 'green'}>
+              {dueProblems.length} due
+            </Badge>
+          </div>
+          <Link to="/problems" className="inline-flex items-center gap-1 text-xs font-semibold text-primary-500 hover:underline">
+            View all problems <ArrowRight size={12} />
+          </Link>
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-[var(--text-muted)]">Checking revision queue…</p>
+        ) : dueProblems.length === 0 ? (
+          <div className="flex items-center gap-3 py-2 text-xs text-[var(--text-secondary)]">
+            <CalendarClock size={18} className="text-emerald-500 shrink-0" />
+            <span>All caught up! Mark a problem as Revisit or Stuck to schedule spaced repetition (1, 3, 7, 21 days).</span>
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border)] max-h-80 overflow-y-auto pr-1">
+            {dueProblems.map((p) => {
+              const busy = reviewingId === p._id;
+              return (
+                <div
+                  key={p._id}
+                  className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {isSafeHttpUrl(p.url) ? (
+                        <a
+                          href={p.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-sm text-[var(--text-primary)] hover:text-primary-500 inline-flex items-center gap-1 truncate"
+                        >
+                          {p.title}
+                          <ExternalLink size={12} className="shrink-0 opacity-60" />
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-sm text-[var(--text-primary)] truncate">
+                          {p.title}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <DifficultyBadge difficulty={p.difficulty} />
+                      <StatusBadge status={p.status} />
+                      <Badge variant="default">
+                        {p.reviewCount || 0} {p.reviewCount === 1 ? 'review' : 'reviews'}
+                      </Badge>
+                      {p.topics?.slice(0, 2).map((t) => (
+                        <Badge key={t} topic={t} variant="topic">{t}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => handleReview(p._id, 'forgot')}
+                      className="gap-1 text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
+                    >
+                      <RotateCcw size={13} />
+                      Forgot
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => handleReview(p._id, 'reviewed')}
+                      className="gap-1 text-xs"
+                    >
+                      <CheckCircle2 size={13} />
+                      Reviewed
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </motion.div>
+
+      {/* ── Platform stats card (synced totals, separate from logged problems) ── */}
+      {(() => {
+        const lc = platformStats.find((s) => s.platform === 'leetcode');
+        const cf = platformStats.find((s) => s.platform === 'codeforces');
+        return (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.195 }}
+            className="card p-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <div className="w-1 h-5 rounded-full bg-gradient-to-b from-cyan-400 to-indigo-500" />
+                  Platform Stats
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Synced profile totals (separate from your logged problem counts)
+                </p>
+              </div>
+              <Link to="/settings" className="inline-flex items-center gap-1 text-xs font-semibold text-primary-500 hover:underline">
+                Sync in Settings <ArrowRight size={12} />
+              </Link>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              {/* LeetCode summary */}
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[var(--text-primary)]">LeetCode</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {lc?.lastSyncedAt ? `Synced ${new Date(lc.lastSyncedAt).toLocaleString()}` : 'Not synced yet'}
+                  </span>
+                </div>
+                {lc ? (
+                  <div className="space-y-2">
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      Profile total: <span className="font-bold text-[var(--text-primary)]">{lc.totalSolved ?? 0}</span> solved
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant="easy">Easy: {lc.byDifficulty?.easy ?? 0}</Badge>
+                      <Badge variant="medium">Medium: {lc.byDifficulty?.medium ?? 0}</Badge>
+                      <Badge variant="hard">Hard: {lc.byDifficulty?.hard ?? 0}</Badge>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Add your LeetCode handle in Settings and run a sync to view difficulty totals.
+                  </p>
+                )}
+              </div>
+
+              {/* Codeforces summary */}
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[var(--text-primary)]">Codeforces</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {cf?.lastSyncedAt ? `Synced ${new Date(cf.lastSyncedAt).toLocaleString()}` : 'Not synced yet'}
+                  </span>
+                </div>
+                {cf ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-baseline gap-4">
+                      <div>
+                        <span className="text-xs text-[var(--text-muted)] block">Current Rating</span>
+                        <span className="text-lg font-extrabold text-[var(--text-primary)]">
+                          {cf.rating ?? 'Unrated'}
+                        </span>
+                      </div>
+                      {cf.maxRating !== undefined && cf.maxRating !== null && (
+                        <div>
+                          <span className="text-xs text-[var(--text-muted)] block">Max Rating</span>
+                          <span className="text-sm font-bold text-[var(--text-secondary)]">{cf.maxRating}</span>
+                        </div>
+                      )}
+                      <div>
+                        <span className="text-xs text-[var(--text-muted)] block">Synced Solved</span>
+                        <span className="text-sm font-bold text-[var(--text-secondary)]">{cf.totalSolved ?? 0}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Add your Codeforces handle in Settings and run a sync to view rating and history.
+                  </p>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        );
+      })()}
+
+      {/* ── Learning Insights ────────────────────────────────────── */}
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, delay: 0.2 }}
+        className="card p-5 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <div className="w-1 h-5 rounded-full bg-gradient-to-b from-rose-400 to-amber-500" />
+              Learning Insights
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Weakest topics, pacing by difficulty, and recommended problems from your log to retry
+            </p>
+          </div>
+          <Link to="/problems" className="inline-flex items-center gap-1 text-xs font-semibold text-primary-500 hover:underline">
+            Explore Problems <ArrowRight size={12} />
+          </Link>
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-4">
+          {/* Weakest Topics */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+              <AlertCircle size={15} className="text-rose-500" />
+              Weakest Topics
+            </div>
+            {!insights || insights.weakestTopics.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                No stuck or revisit topic patterns yet. Mark challenging problems as Revisit or Stuck to surface weak areas.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {insights.weakestTopics.map((wt) => (
+                  <div key={wt.topic} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[var(--text-primary)] truncate pr-2">{wt.topic}</span>
+                      <span className="text-[var(--text-muted)] shrink-0">
+                        {wt.sharePercent}% ({wt.struggleCount}/{wt.total})
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[var(--border)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-amber-500 to-rose-500"
+                        style={{ width: `${Math.min(100, wt.sharePercent)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Average Time by Difficulty */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+              <Clock size={15} className="text-indigo-500" />
+              Avg Time by Difficulty
+            </div>
+            <div className="space-y-2">
+              {['easy', 'medium', 'hard'].map((diff) => {
+                const entry = insights?.avgTimeByDifficulty?.[diff];
+                const hasData = entry && entry.avgMinutes !== null;
+                return (
+                  <div
+                    key={diff}
+                    className="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)]"
+                  >
+                    <DifficultyBadge difficulty={diff} />
+                    <div className="text-right">
+                      <span className="text-sm font-bold text-[var(--text-primary)]">
+                        {hasData ? `${entry.avgMinutes}m` : '—'}
+                      </span>
+                      {hasData && (
+                        <span className="text-[11px] text-[var(--text-muted)] ml-1.5">
+                          ({entry.count} timed)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 Problems to Retry */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+              <RotateCcw size={15} className="text-amber-500" />
+              3 Problems to Retry
+            </div>
+            {!insights || insights.retryProblems.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Log problems first to get personalized retry suggestions from your history.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {insights.retryProblems.map((p) => (
+                  <div
+                    key={p._id}
+                    className="p-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border)] space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {isSafeHttpUrl(p.url) ? (
+                        <a
+                          href={p.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-semibold text-[var(--text-primary)] hover:text-primary-500 truncate inline-flex items-center gap-1"
+                        >
+                          <span className="truncate">{p.title}</span>
+                          <ExternalLink size={11} className="shrink-0 opacity-60" />
+                        </a>
+                      ) : (
+                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">{p.title}</span>
+                      )}
+                      <DifficultyBadge difficulty={p.difficulty} />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                      <span>{p.retryReason}</span>
+                      <StatusBadge status={p.status} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </motion.div>
 
       {/* ── Charts row ────────────────────────────────────────────── */}
       <div className="grid md:grid-cols-2 gap-4">

@@ -1,11 +1,11 @@
 import mongoose from 'mongoose';
 import { Problem } from '../models/Problem.js';
 import { User } from '../models/User.js';
-import { computeStreaks, countByDay, toDayKey, shiftDay, weekdayOf } from './streak.js';
+import { computeStreaks, countByDay, toDayKey, shiftDay, weekdayOf, safeTimeZone, dayStartUtc } from './streak.js';
 
 async function getTimezone(userId) {
   const user = await User.findById(userId).select('timezone').lean();
-  return user?.timezone || 'Asia/Kolkata';
+  return safeTimeZone(user?.timezone);
 }
 
 async function solvedDates(userId) {
@@ -40,8 +40,8 @@ export async function getOverview(userId, now = new Date()) {
 export async function getHeatmap(userId, year) {
   const tz = await getTimezone(userId);
   const y = year || Number(toDayKey(new Date(), tz).slice(0, 4));
-  const from = new Date(Date.UTC(y, 0, 1));
-  const to = new Date(Date.UTC(y + 1, 0, 1));
+  const from = dayStartUtc(`${y}-01-01`, tz);
+  const to = dayStartUtc(`${y + 1}-01-01`, tz);
   const docs = await Problem.find({
     user: userId,
     status: 'solved',
@@ -90,4 +90,101 @@ export async function getWeekly(userId, weeks = 12, now = new Date()) {
     result.push({ weekStart: start, count });
   }
   return { weeks: result, timezone: tz };
+}
+
+export async function getInsights(userId) {
+  const uid = new mongoose.Types.ObjectId(String(userId));
+
+  const [topicRows, timeRows, candidateProblems] = await Promise.all([
+    Problem.aggregate([
+      { $match: { user: uid } },
+      { $unwind: '$topics' },
+      {
+        $group: {
+          _id: '$topics',
+          total: { $sum: 1 },
+          stuckCount: { $sum: { $cond: [{ $eq: ['$status', 'stuck'] }, 1, 0] } },
+          revisitCount: { $sum: { $cond: [{ $eq: ['$status', 'revisit'] }, 1, 0] } },
+          struggleCount: { $sum: { $cond: [{ $in: ['$status', ['stuck', 'revisit']] }, 1, 0] } },
+        },
+      },
+      { $match: { struggleCount: { $gt: 0 } } },
+      {
+        $addFields: {
+          struggleRate: { $divide: ['$struggleCount', '$total'] },
+          sharePercent: { $round: [{ $multiply: [{ $divide: ['$struggleCount', '$total'] }, 100] }, 0] },
+        },
+      },
+      { $sort: { struggleRate: -1, struggleCount: -1, total: -1, _id: 1 } },
+      { $limit: 5 },
+    ]),
+    Problem.aggregate([
+      { $match: { user: uid, timeMinutes: { $gt: 0 } } },
+      {
+        $group: {
+          _id: '$difficulty',
+          avgMinutes: { $avg: '$timeMinutes' },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    Problem.find({ user: userId })
+      .select('title platform url difficulty topics status timeMinutes solvedAt nextReviewAt reviewCount')
+      .lean(),
+  ]);
+
+  const weakestTopics = topicRows.map((r) => ({
+    topic: r._id,
+    total: r.total,
+    stuckCount: r.stuckCount,
+    revisitCount: r.revisitCount,
+    struggleCount: r.struggleCount,
+    sharePercent: r.sharePercent,
+  }));
+
+  const avgTimeByDifficulty = {
+    easy: { avgMinutes: null, count: 0 },
+    medium: { avgMinutes: null, count: 0 },
+    hard: { avgMinutes: null, count: 0 },
+  };
+  for (const r of timeRows) {
+    if (avgTimeByDifficulty[r._id]) {
+      avgTimeByDifficulty[r._id] = {
+        avgMinutes: Math.round(r.avgMinutes),
+        count: r.count,
+      };
+    }
+  }
+
+  const statusPriority = { stuck: 0, revisit: 1, solved: 2 };
+  const diffPriority = { hard: 0, medium: 1, easy: 2 };
+  const sortedCandidates = [...candidateProblems].sort((a, b) => {
+    const sp = (statusPriority[a.status] ?? 2) - (statusPriority[b.status] ?? 2);
+    if (sp !== 0) return sp;
+    if (a.status !== 'solved' && b.status !== 'solved') {
+      const aDue = a.nextReviewAt ? new Date(a.nextReviewAt).getTime() : 0;
+      const bDue = b.nextReviewAt ? new Date(b.nextReviewAt).getTime() : 0;
+      if (aDue !== bDue) return aDue - bDue;
+    } else {
+      const dp = (diffPriority[a.difficulty] ?? 1) - (diffPriority[b.difficulty] ?? 1);
+      if (dp !== 0) return dp;
+    }
+    return new Date(a.solvedAt || 0).getTime() - new Date(b.solvedAt || 0).getTime();
+  });
+
+  const retryProblems = sortedCandidates.slice(0, 3).map((p) => ({
+    ...p,
+    retryReason:
+      p.status === 'stuck'
+        ? 'Marked stuck'
+        : p.status === 'revisit'
+          ? 'Marked revisit'
+          : 'Old solve refresh',
+  }));
+
+  return {
+    weakestTopics,
+    avgTimeByDifficulty,
+    retryProblems,
+  };
 }

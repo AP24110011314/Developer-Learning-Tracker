@@ -93,4 +93,16 @@ describe('refresh / logout / me', () => {
     expect(me.status).toBe(200);
     expect(me.body.user.username).toBe('frank');
   });
+
+  test('Bug #9: trust proxy is configured so rate limiter separates clients by X-Forwarded-For', async () => {
+    expect(app.get('trust proxy')).toBe(1);
+    const parseRemaining = (res) => {
+      const m = String(res.headers['ratelimit'] || '').match(/remaining=(\d+)/);
+      return m ? Number(m[1]) : NaN;
+    };
+    const r1 = await request(app).get('/api/health').set('X-Forwarded-For', '203.0.113.10');
+    const r2 = await request(app).get('/api/health').set('X-Forwarded-For', '203.0.113.11');
+    expect(parseRemaining(r1)).toBe(299);
+    expect(parseRemaining(r2)).toBe(299);
+  });
 });

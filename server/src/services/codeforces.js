@@ -1,7 +1,10 @@
 import axios from 'axios';
+import { normalizeTopics } from './topics.js';
 
 const CF_API = 'https://codeforces.com/api';
 const TIMEOUT_MS = 10000;
+const CF_PAGE_SIZE = 1000;
+const CF_MAX_PAGES = 100;
 
 const cf = axios.create({ baseURL: CF_API, timeout: TIMEOUT_MS });
 
@@ -25,7 +28,7 @@ export function mapSubmissionToProblem(sub) {
     title: `${contestId}${index} ${sub.problem?.name || 'Unknown'}`,
     url: sub.contestId ? `https://codeforces.com/problemset/problem/${contestId}/${index}` : '',
     difficulty,
-    topics: sub.problem?.tags || [],
+    topics: normalizeTopics(sub.problem?.tags || []),
     status: 'solved',
     solvedAt: new Date(sub.creationTimeSeconds * 1000),
     source: 'sync',
@@ -34,16 +37,28 @@ export function mapSubmissionToProblem(sub) {
 
 export async function fetchCodeforces(handle) {
   let info;
-  let status;
+  const status = [];
   try {
-    const [infoRes, statusRes] = await Promise.all([
+    const [infoRes, firstStatusRes] = await Promise.all([
       cf.get('/user.info', { params: { handles: handle } }),
-      cf.get('/user.status', { params: { handle, from: 1, count: 100 } }),
+      cf.get('/user.status', { params: { handle, from: 1, count: CF_PAGE_SIZE } }),
     ]);
     if (infoRes.data?.status !== 'OK') throw new Error(infoRes.data?.comment || 'user.info failed');
-    if (statusRes.data?.status !== 'OK') throw new Error(statusRes.data?.comment || 'user.status failed');
+    if (firstStatusRes.data?.status !== 'OK') throw new Error(firstStatusRes.data?.comment || 'user.status failed');
     info = infoRes.data.result[0];
-    status = statusRes.data.result;
+    let batch = firstStatusRes.data.result || [];
+    status.push(...batch);
+
+    let page = 1;
+    let from = 1 + CF_PAGE_SIZE;
+    while (batch.length === CF_PAGE_SIZE && page < CF_MAX_PAGES) {
+      const nextRes = await cf.get('/user.status', { params: { handle, from, count: CF_PAGE_SIZE } });
+      if (nextRes.data?.status !== 'OK') throw new Error(nextRes.data?.comment || 'user.status failed');
+      batch = nextRes.data.result || [];
+      status.push(...batch);
+      from += CF_PAGE_SIZE;
+      page += 1;
+    }
   } catch (err) {
     throw cfError(err, handle);
   }

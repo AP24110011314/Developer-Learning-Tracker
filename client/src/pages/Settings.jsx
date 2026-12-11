@@ -73,7 +73,11 @@ export default function Settings() {
       await refreshMe();
       toast.success('Profile saved!');
     } catch (e2) {
-      toast.error(e2.response?.data?.message || 'Save failed');
+      const data = e2.response?.data;
+      const details = data?.errors
+        ? Object.values(data.errors).flat().filter((m) => typeof m === 'string').join('; ')
+        : '';
+      toast.error(details || data?.message || 'Save failed');
     } finally {
       setSaving(false);
     }

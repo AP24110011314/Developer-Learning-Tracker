@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Code2, Flame, Trophy, GitBranch, Globe } from 'lucide-react';
 import api from '../api.js';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
+import { isSafeHttpUrl } from '../utils/url.js';
 import Logo from '../components/Logo.jsx';
 import Heatmap from '../components/Heatmap.jsx';
 import { TopicTag } from '../components/ui/Badge.jsx';
@@ -154,13 +155,13 @@ export default function PublicProfile() {
                   <div className="font-semibold text-[var(--text-primary)]">⭐ {p.name}</div>
                   {p.description && <p className="text-sm text-[var(--text-secondary)]">{p.description}</p>}
                   <div className="flex gap-3">
-                    {p.repoUrl && (
+                    {isSafeHttpUrl(p.repoUrl) && (
                       <a href={p.repoUrl} target="_blank" rel="noreferrer"
                         className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-primary-500 transition-colors">
                         <GitBranch size={13} /> Repo
                       </a>
                     )}
-                    {p.liveUrl && (
+                    {isSafeHttpUrl(p.liveUrl) && (
                       <a href={p.liveUrl} target="_blank" rel="noreferrer"
                         className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-primary-500 transition-colors">
                         <Globe size={13} /> Live

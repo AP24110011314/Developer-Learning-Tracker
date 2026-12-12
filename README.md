@@ -40,12 +40,18 @@ solves, and share a public profile.
   `dp` → `dynamic programming`) across manual logging, CSV import, sync, and goals.
 - **Goals** — CRUD; progress computed live on every read (problems matched by
   filter/date range, current streak, or project count).
-- **Projects** — CRUD with stack tags, repo/live links, learnings, featured flag.
+- **Projects** — CRUD with stack tags, repo/live links, learnings, featured flag,
+  plus one-click import from public GitHub repositories (with language detection
+  and duplicate protection).
 - **Platform sync** — one-click Codeforces + LeetCode import with upsert (no
   duplicates), per-user cooldown, daily cron job. Manual logging always works
   even if both platforms are down.
+- **GitHub activity** — save a GitHub username (`name`, `@name`, or profile URL)
+  to sync public profile stats, stars, followers, top languages, and a rolling
+  1-year contribution heatmap (kept separate from problem totals, streaks, and goals).
 - **Public profiles** — opt-in `/u/:username` page with per-section privacy
-  flags; never leaks email, password hash, or timezone.
+  flags (`showHeatmap`, `showProjects`, `showGithub`); reads stored data only
+  and never leaks email, password hash, timezone, or GitHub data when off.
 
 ## Tech stack
 
@@ -98,6 +104,7 @@ node src/scripts/normalizeTopics.js --apply  # apply idempotent updates
 | `JWT_REFRESH_SECRET` | yes | Secret for 7-day refresh tokens |
 | `CLIENT_URL` | yes | Frontend origin for CORS (e.g. `http://localhost:5173`) |
 | `NODE_ENV` | yes | `development` or `production` (controls cookie `secure`/`sameSite`) |
+| `GITHUB_TOKEN` | no | Fine-grained GitHub PAT with **Public Repositories (read-only)** scope for GraphQL/REST public sync (returns `503` on GitHub sync if omitted) |
 
 The server fails fast on startup with a clear message if any variable is
 missing. Never commit `.env` — only `.env.example` (empty values) is tracked.
@@ -135,8 +142,11 @@ All responses are `{ message, errors? }` on errors. Authenticated routes take
 | `GET /api/stats/insights` | yes | Weakest topics, avg time by difficulty, 3 retry problems |
 | `GET/POST /api/goals`, `GET/PUT/DELETE /api/goals/:id` | yes | Goals (progress computed on read) |
 | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/:id` | yes | Projects |
-| `POST /api/sync/:platform` | yes | Sync `codeforces`/`leetcode` (cooldown) |
-| `GET /api/sync/status` | yes | Last-sync stats per platform |
+| `POST /api/sync/:platform` | yes | Sync `codeforces`, `leetcode`, or `github` (cooldown) |
+| `GET /api/sync/status` | yes | Last-sync stats for Codeforces & LeetCode |
+| `GET /api/github` | yes | Stored GitHub stats & rolling contribution heatmap |
+| `GET /api/github/repos` | yes | List public GitHub repos & mark already imported (`?includeForks=`) |
+| `POST /api/github/import` | yes | Import selected GitHub repo IDs as Projects (no overwrites) |
 | `GET /api/public/:username` | no | Public profile (404 if private; rate-limited) |
 
 ## Deployment

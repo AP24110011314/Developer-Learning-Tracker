@@ -28,4 +28,16 @@ describe('normalizeHandle', () => {
     expect(normalizeHandle('codeforces', '')).toBe('');
     expect(normalizeHandle('codeforces', null)).toBe('');
   });
+
+  test('github accepts name, @name, or profile URL and rejects invalid usernames', () => {
+    expect(normalizeHandle('github', 'octocat')).toBe('octocat');
+    expect(normalizeHandle('github', '@octo-cat1')).toBe('octo-cat1');
+    expect(normalizeHandle('github', 'https://github.com/octocat/')).toBe('octocat');
+    expect(normalizeHandle('github', 'github.com/torvalds?tab=repositories')).toBe('torvalds');
+    expect(normalizeHandle('github', '')).toBe('');
+
+    for (const bad of ['-bad', 'bad-', 'a--b', 'bad_user', 'a'.repeat(40), 'https://github.com/a/b', 'https://github.com/settings']) {
+      expect(() => normalizeHandle('github', bad)).toThrow();
+    }
+  });
 });

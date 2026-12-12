@@ -9,7 +9,7 @@ const router = Router();
 router.use(requireAuth);
 
 const platformSchema = z.object({
-  params: z.object({ platform: z.enum(['codeforces', 'leetcode']) }),
+  params: z.object({ platform: z.enum(['codeforces', 'leetcode', 'github']) }),
 });
 
 router.get('/status', ctrl.status);

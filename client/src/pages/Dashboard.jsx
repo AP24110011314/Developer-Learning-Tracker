@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import {
   Flame, Trophy, TrendingUp, Plus, ArrowRight, Code2,
   ExternalLink, Target, Play, CheckCircle2, RotateCcw, CalendarClock,
-  Clock, AlertCircle,
+  Clock, AlertCircle, Star, Users, GitBranch,
 } from 'lucide-react';
 import api from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -78,6 +78,8 @@ export default function Dashboard() {
   const [weeklyGoal, setWeeklyGoal] = useState(null);
   const [dueProblems, setDueProblems] = useState([]);
   const [platformStats, setPlatformStats] = useState([]);
+  const [githubStats, setGithubStats] = useState(null);
+  const [githubError, setGithubError] = useState('');
   const [insights, setInsights] = useState(null);
   const [reviewingId, setReviewingId] = useState(null);
   const [topicChartType, setTopicChartType] = useState('bar'); // 'bar' | 'radar'
@@ -87,7 +89,7 @@ export default function Dashboard() {
   useEffect(() => {
     (async () => {
       try {
-        const [o, d, t, w, h, pRes, gRes, dueRes, syncRes, insRes] = await Promise.all([
+        const [o, d, t, w, h, pRes, gRes, dueRes, syncRes, insRes, ghRes] = await Promise.all([
           api.get('/stats/overview'),
           api.get('/stats/difficulty'),
           api.get('/stats/topics'),
@@ -98,6 +100,7 @@ export default function Dashboard() {
           api.get('/problems/due').catch(() => ({ data: { items: [], total: 0 } })),
           api.get('/sync/status').catch(() => ({ data: [] })),
           api.get('/stats/insights').catch(() => ({ data: null })),
+          api.get('/github').catch((e) => ({ error: e.response?.data?.message || 'Failed to load GitHub stats' })),
         ]);
         setOverview(o.data);
         setDifficulty(d.data);
@@ -114,6 +117,8 @@ export default function Dashboard() {
         setDueProblems(dueRes.data?.items || []);
         setPlatformStats(Array.isArray(syncRes.data) ? syncRes.data : []);
         setInsights(insRes.data || null);
+        if (ghRes.error) setGithubError(ghRes.error);
+        else setGithubStats(ghRes.data || null);
       } catch (err) {
         setError(err.response?.data?.message || 'Failed to load stats');
       } finally {
@@ -531,6 +536,116 @@ export default function Dashboard() {
           </motion.div>
         );
       })()}
+
+      {/* ── GitHub Activity card (separate from logged problem stats) ── */}
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, delay: 0.198 }}
+        className="card p-4 sm:p-5 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <div className="w-1 h-5 rounded-full bg-gradient-to-b from-slate-700 to-indigo-500" />
+              <GitBranch size={16} />
+              GitHub Activity
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Public contributions & repositories (tracked separately from your solved problems)
+            </p>
+          </div>
+          <Link to="/settings" className="inline-flex items-center gap-1 text-xs font-semibold text-primary-500 hover:underline">
+            {githubStats ? `@${githubStats.username} · Manage sync` : 'Connect in Settings'} <ArrowRight size={12} />
+          </Link>
+        </div>
+
+        {loading ? (
+          <p className="text-xs text-[var(--text-muted)]">Loading GitHub activity…</p>
+        ) : githubError ? (
+          <p className="text-xs text-rose-500 font-medium">{githubError}</p>
+        ) : !githubStats ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-4">
+            <p className="text-xs text-[var(--text-secondary)]">
+              No GitHub activity synced yet. Save your GitHub username and click Sync in Settings.
+            </p>
+            <Link to="/settings" className="shrink-0">
+              <Button variant="secondary" size="sm">Open Settings</Button>
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                {isSafeHttpUrl(githubStats.avatarUrl) && (
+                  <img
+                    src={githubStats.avatarUrl}
+                    alt={githubStats.username}
+                    className="w-8 h-8 rounded-full border border-[var(--border)]"
+                  />
+                )}
+                <a
+                  href={`https://github.com/${encodeURIComponent(githubStats.username)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm font-bold text-[var(--text-primary)] hover:text-primary-500 inline-flex items-center gap-1"
+                >
+                  @{githubStats.username}
+                  <ExternalLink size={12} className="opacity-60" />
+                </a>
+              </div>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Synced {githubStats.lastSyncedAt ? new Date(githubStats.lastSyncedAt).toLocaleString() : 'recently'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-3">
+                <span className="text-[11px] text-[var(--text-muted)] block">Contributions (1y)</span>
+                <span className="text-lg font-extrabold text-[var(--text-primary)]">{githubStats.totalContributions ?? 0}</span>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-3">
+                <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1"><Star size={11} /> Total Stars</span>
+                <span className="text-lg font-extrabold text-[var(--text-primary)]">{githubStats.totalStars ?? 0}</span>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-3">
+                <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1"><Users size={11} /> Followers</span>
+                <span className="text-lg font-extrabold text-[var(--text-primary)]">{githubStats.followers ?? 0}</span>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-input)] p-3">
+                <span className="text-[11px] text-[var(--text-muted)] flex items-center gap-1"><GitBranch size={11} /> Public Repos</span>
+                <span className="text-lg font-extrabold text-[var(--text-primary)]">{githubStats.publicRepos ?? 0}</span>
+              </div>
+            </div>
+
+            {(githubStats.topLanguages || []).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-[var(--text-muted)] mr-1">Top languages:</span>
+                {githubStats.topLanguages.map((lang) => (
+                  <Badge key={lang.name} variant="default">
+                    {lang.name} ({lang.count})
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">Contribution Heatmap (Last 12 Months)</span>
+                <span className="sm:hidden text-[11px] text-[var(--text-muted)] italic">Swipe sideways →</span>
+              </div>
+              <Heatmap counts={githubStats.contributionsByDate || {}} rolling label="contributions" />
+              <div className="flex items-center gap-1.5 mt-2 text-xs text-[var(--text-muted)]">
+                <span>Less</span>
+                {['heatmap-0', 'heatmap-1', 'heatmap-2', 'heatmap-3', 'heatmap-4'].map((c) => (
+                  <span key={c} className={`w-3 h-3 rounded-sm ${c}`} />
+                ))}
+                <span>More</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </motion.div>
 
       {/* ── Learning Insights ────────────────────────────────────── */}
       <motion.div

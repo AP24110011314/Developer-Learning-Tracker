@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { User } from '../models/User.js';
+import { GithubStats } from '../models/GithubStats.js';
 import { normalizeHandle } from '../services/handles.js';
 import {
   registerUser,
@@ -85,12 +86,17 @@ export async function updateMe(req, res, next) {
     for (const k of ['bio', 'avatar', 'timezone']) {
       if (req.body[k] !== undefined) allowed[k] = req.body[k];
     }
+    let previousGithubHandle;
+    if (req.body.handles?.github !== undefined) {
+      const existing = await User.findById(req.user.id).select('handles.github').lean();
+      previousGithubHandle = existing?.handles?.github || '';
+    }
     // Dot notation so updating one handle never wipes the other.
     // Handles are normalized (profile URLs accepted) so sync never chokes.
-    for (const k of ['leetcode', 'codeforces']) {
+    for (const k of ['leetcode', 'codeforces', 'github']) {
       if (req.body.handles?.[k] !== undefined) allowed[`handles.${k}`] = normalizeHandle(k, req.body.handles[k]);
     }
-    for (const k of ['profilePublic', 'showHeatmap', 'showProjects']) {
+    for (const k of ['profilePublic', 'showHeatmap', 'showProjects', 'showGithub']) {
       if (req.body.privacy?.[k] !== undefined) allowed[`privacy.${k}`] = req.body.privacy[k];
     }
     const user = await User.findByIdAndUpdate(req.user.id, { $set: allowed }, {
@@ -98,6 +104,12 @@ export async function updateMe(req, res, next) {
       runValidators: true,
     });
     if (!user) return res.status(401).json({ message: 'User not found' });
+    if (
+      previousGithubHandle !== undefined &&
+      previousGithubHandle.toLowerCase() !== (allowed['handles.github'] || '').toLowerCase()
+    ) {
+      await GithubStats.deleteOne({ user: req.user.id });
+    }
     res.json({ user: toPublicUser(user) });
   } catch (err) {
     next(err);

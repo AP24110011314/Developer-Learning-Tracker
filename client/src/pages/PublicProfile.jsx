@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Code2, Flame, Trophy, GitBranch, Globe } from 'lucide-react';
+import { Code2, Flame, Trophy, GitBranch, Globe, Star, Users, ExternalLink } from 'lucide-react';
 import api from '../api.js';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
 import { isSafeHttpUrl } from '../utils/url.js';
@@ -171,6 +171,89 @@ export default function PublicProfile() {
                 </div>
               ))}
             </div>
+          </motion.div>
+        )}
+
+        {/* GitHub activity (shown only when privacy.showGithub is enabled) */}
+        {(profile.github || profile.handles?.github) && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.25 }}
+            className="card p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                {profile.github && isSafeHttpUrl(profile.github.avatarUrl) && (
+                  <img
+                    src={profile.github.avatarUrl}
+                    alt={profile.github.username}
+                    className="w-8 h-8 rounded-full border border-[var(--border)]"
+                  />
+                )}
+                <div>
+                  <h2 className="font-bold text-[var(--text-primary)]">GitHub Activity</h2>
+                  <a
+                    href={`https://github.com/${encodeURIComponent(profile.github?.username || profile.handles?.github)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-primary-500 hover:underline inline-flex items-center gap-1"
+                  >
+                    @{profile.github?.username || profile.handles?.github}
+                    <ExternalLink size={11} />
+                  </a>
+                </div>
+              </div>
+              {profile.github?.lastSyncedAt && (
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  Synced {new Date(profile.github.lastSyncedAt).toLocaleDateString()}
+                </span>
+              )}
+            </div>
+
+            {profile.github && (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-xl bg-[var(--bg-input)] p-3 text-center">
+                    <div className="text-lg font-extrabold text-[var(--text-primary)]">{profile.github.totalContributions ?? 0}</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Contributions (1y)</div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--bg-input)] p-3 text-center">
+                    <div className="text-lg font-extrabold text-[var(--text-primary)] inline-flex items-center justify-center gap-1">
+                      <Star size={14} className="text-amber-500" />
+                      {profile.github.totalStars ?? 0}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Total stars</div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--bg-input)] p-3 text-center">
+                    <div className="text-lg font-extrabold text-[var(--text-primary)] inline-flex items-center justify-center gap-1">
+                      <Users size={14} className="text-primary-500" />
+                      {profile.github.followers ?? 0}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Followers</div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--bg-input)] p-3 text-center">
+                    <div className="text-lg font-extrabold text-[var(--text-primary)]">{profile.github.publicRepos ?? 0}</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Public repos</div>
+                  </div>
+                </div>
+
+                {profile.github.topLanguages?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {profile.github.topLanguages.map((l) => (
+                      <span
+                        key={l.name}
+                        className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-[var(--bg-input)] text-[var(--text-secondary)] border border-[var(--border)]"
+                      >
+                        {l.name} ({l.count})
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <Heatmap counts={profile.github.contributionsByDate || {}} rolling label="contributions" />
+              </>
+            )}
           </motion.div>
         )}
       </div>

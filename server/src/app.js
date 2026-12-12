@@ -11,6 +11,7 @@ import statsRoutes from './routes/stats.js';
 import goalRoutes from './routes/goals.js';
 import projectRoutes from './routes/projects.js';
 import syncRoutes from './routes/sync.js';
+import githubRoutes from './routes/github.js';
 import publicRoutes from './routes/public.js';
 
 export function createApp() {
@@ -36,6 +37,7 @@ export function createApp() {
   app.use('/api/goals', goalRoutes);
   app.use('/api/projects', projectRoutes);
   app.use('/api/sync', syncRoutes);
+  app.use('/api/github', githubRoutes);
   app.use('/api/public', publicRoutes);
 
   app.use(notFound);

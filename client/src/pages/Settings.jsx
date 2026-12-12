@@ -38,10 +38,11 @@ export default function Settings() {
   useDocumentTitle('Settings');
   const { user, refreshMe } = useAuth();
   const [form, setForm] = useState({
-    bio: '', timezone: '', leetcode: '', codeforces: '',
-    profilePublic: false, showHeatmap: true, showProjects: true,
+    bio: '', timezone: '', leetcode: '', codeforces: '', github: '',
+    profilePublic: false, showHeatmap: true, showProjects: true, showGithub: false,
   });
   const [stats, setStats] = useState([]);
+  const [githubStats, setGithubStats] = useState(null);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(null);
 
@@ -52,12 +53,15 @@ export default function Settings() {
         timezone: user.timezone || 'Asia/Kolkata',
         leetcode: user.handles?.leetcode || '',
         codeforces: user.handles?.codeforces || '',
+        github: user.handles?.github || '',
         profilePublic: !!user.privacy?.profilePublic,
         showHeatmap: user.privacy?.showHeatmap !== false,
         showProjects: user.privacy?.showProjects !== false,
+        showGithub: !!user.privacy?.showGithub,
       });
     }
     api.get('/sync/status').then(({ data }) => setStats(data)).catch(() => {});
+    api.get('/github').then(({ data }) => setGithubStats(data)).catch(() => {});
   }, [user]);
 
   const save = async (e) => {
@@ -67,10 +71,21 @@ export default function Settings() {
       await api.patch('/auth/me', {
         bio: form.bio,
         timezone: form.timezone,
-        handles: { leetcode: form.leetcode.trim(), codeforces: form.codeforces.trim() },
-        privacy: { profilePublic: form.profilePublic, showHeatmap: form.showHeatmap, showProjects: form.showProjects },
+        handles: {
+          leetcode: form.leetcode.trim(),
+          codeforces: form.codeforces.trim(),
+          github: form.github.trim(),
+        },
+        privacy: {
+          profilePublic: form.profilePublic,
+          showHeatmap: form.showHeatmap,
+          showProjects: form.showProjects,
+          showGithub: form.showGithub,
+        },
       });
       await refreshMe();
+      const { data: gh } = await api.get('/github').catch(() => ({ data: null }));
+      setGithubStats(gh);
       toast.success('Profile saved!');
     } catch (e2) {
       const data = e2.response?.data;
@@ -87,9 +102,14 @@ export default function Settings() {
     setSyncing(platform);
     try {
       const { data } = await api.post(`/sync/${platform}`);
-      toast.success(`${platform}: imported ${data.imported} solved, ${data.newProblems} new.`);
-      const { data: s } = await api.get('/sync/status');
-      setStats(s);
+      if (platform === 'github') {
+        toast.success(`GitHub: synced ${data.stats?.totalContributions ?? 0} contributions (${data.stats?.publicRepos ?? 0} repos).`);
+        setGithubStats(data.stats || null);
+      } else {
+        toast.success(`${platform}: imported ${data.imported} solved, ${data.newProblems} new.`);
+        const { data: s } = await api.get('/sync/status');
+        setStats(s);
+      }
     } catch (e) {
       if (e.response?.status === 429) toast.error(e.response.data.message);
       else toast.error(e.response?.data?.message || `${platform} sync failed`);
@@ -157,9 +177,9 @@ export default function Settings() {
         </form>
       </Section>
 
-      <Section title="Platform sync" icon={Link2} description="Link your competitive programming handles to auto-import solved problems" index={1}>
+      <Section title="Platform sync" icon={Link2} description="Link your competitive programming & GitHub handles to sync activity" index={1}>
         <div className="space-y-3 mb-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <Input
               id="settings-leetcode"
               label="LeetCode handle"
@@ -173,6 +193,13 @@ export default function Settings() {
               placeholder="username or profile URL"
               value={form.codeforces}
               onChange={(e) => setForm({ ...form, codeforces: e.target.value })}
+            />
+            <Input
+              id="settings-github"
+              label="GitHub username"
+              placeholder="@username or profile URL"
+              value={form.github}
+              onChange={(e) => setForm({ ...form, github: e.target.value })}
             />
           </div>
           <Button type="button" variant="secondary" size="sm" loading={saving} onClick={save}>Save handles</Button>
@@ -205,6 +232,28 @@ export default function Settings() {
               </div>
             );
           })}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-input)]">
+            <div>
+              <div className="text-sm font-semibold text-[var(--text-primary)]">GitHub</div>
+              <div className="text-xs text-[var(--text-muted)] mt-0.5">
+                {githubStats
+                  ? `@${githubStats.username} · ${githubStats.totalContributions ?? 0} contributions · ${githubStats.totalStars ?? 0} stars · last synced ${githubStats.lastSyncedAt ? new Date(githubStats.lastSyncedAt).toLocaleString() : 'never'}`
+                  : 'Never synced'}
+              </div>
+            </div>
+            <Button
+              id="sync-github-btn"
+              size="sm"
+              variant="secondary"
+              className="self-start sm:self-auto"
+              loading={syncing === 'github'}
+              disabled={syncing !== null}
+              onClick={() => syncNow('github')}
+            >
+              <RefreshCw size={14} />
+              Sync
+            </Button>
+          </div>
         </div>
       </Section>
 
@@ -230,6 +279,13 @@ export default function Settings() {
             onChange={(v) => setForm({ ...form, showProjects: v })}
             label="Show featured projects"
             description="Display your featured projects on your public profile"
+          />
+          <Toggle
+            id="toggle-github"
+            checked={form.showGithub}
+            onChange={(v) => setForm({ ...form, showGithub: v })}
+            label="Show GitHub on public profile"
+            description="Display your GitHub activity and handle on your public profile"
           />
         </div>
         <div className="mt-4">

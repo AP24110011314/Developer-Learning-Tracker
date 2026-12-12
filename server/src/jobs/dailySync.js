@@ -1,6 +1,6 @@
 import cron from 'node-cron';
 import { User } from '../models/User.js';
-import { syncCodeforcesForUser, syncLeetcodeForUser } from '../services/sync.js';
+import { syncCodeforcesForUser, syncLeetcodeForUser, syncGithubForUser } from '../services/sync.js';
 
 /** Sync every user that has a handle saved. Failures are per-user and never throw. */
 export async function runDailySync() {
@@ -8,6 +8,7 @@ export async function runDailySync() {
     $or: [
       { 'handles.codeforces': { $exists: true, $ne: '' } },
       { 'handles.leetcode': { $exists: true, $ne: '' } },
+      { 'handles.github': { $exists: true, $ne: '' } },
     ],
   })
     .select('_id handles')
@@ -32,6 +33,15 @@ export async function runDailySync() {
       } catch (err) {
         failed += 1;
         console.error(`Daily sync (leetcode, user ${u._id}): ${err.message}`);
+      }
+    }
+    if (u.handles?.github) {
+      try {
+        await syncGithubForUser(String(u._id));
+        ok += 1;
+      } catch (err) {
+        failed += 1;
+        console.error(`Daily sync (github, user ${u._id}): ${err.message}`);
       }
     }
   }

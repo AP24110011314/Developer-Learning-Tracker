@@ -1,5 +1,6 @@
 import { User } from '../models/User.js';
 import { Project } from '../models/Project.js';
+import { GithubStats } from '../models/GithubStats.js';
 import { getOverview, getHeatmap, getTopics, getDifficulty } from './stats.js';
 
 function hidden() {
@@ -20,11 +21,20 @@ export async function getPublicProfile(username, year) {
     getDifficulty(userId),
   ]);
 
+  const showGithub = Boolean(user.privacy?.showGithub);
+  const handles = {
+    leetcode: user.handles?.leetcode || '',
+    codeforces: user.handles?.codeforces || '',
+  };
+  if (showGithub && user.handles?.github) {
+    handles.github = user.handles.github;
+  }
+
   const profile = {
     username: user.username,
     bio: user.bio || '',
     avatar: user.avatar || '',
-    handles: user.handles || {},
+    handles,
     stats: {
       totalSolved: overview.totalSolved,
       currentStreak: overview.currentStreak,
@@ -45,6 +55,25 @@ export async function getPublicProfile(username, year) {
       .select('name description stack repoUrl liveUrl status learnings')
       .sort({ createdAt: -1 })
       .lean();
+  }
+
+  if (showGithub) {
+    // Public profile reads stored stats only — never calls GitHub on a page visit.
+    const gh = await GithubStats.findOne({ user: user._id }).lean();
+    if (gh) {
+      profile.github = {
+        username: gh.username,
+        avatarUrl: gh.avatarUrl || '',
+        followers: gh.followers ?? 0,
+        publicRepos: gh.publicRepos ?? 0,
+        totalStars: gh.totalStars ?? 0,
+        topLanguages: gh.topLanguages || [],
+        contributionsByDate: gh.contributionsByDate || {},
+        totalContributions: gh.totalContributions ?? 0,
+        topRepos: gh.topRepos || [],
+        lastSyncedAt: gh.lastSyncedAt || null,
+      };
+    }
   }
 
   return profile;

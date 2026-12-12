@@ -1,10 +1,18 @@
 // GitHub-style activity heatmap with 5-step color scale using CSS custom properties.
 // Both light and dark mode colors are defined in index.css as --heatmap-0…4.
-// Props: counts { "YYYY-MM-DD": n }, year (default = current year).
-export default function Heatmap({ counts = {}, year }) {
-  const y = year || new Date().getFullYear();
-  const start = new Date(Date.UTC(y, 0, 1));
-  const end   = new Date(Date.UTC(y + 1, 0, 1));
+// Props: counts { "YYYY-MM-DD": n }, year (default = current year), rolling (last 365 days across two years), label.
+export default function Heatmap({ counts = {}, year, rolling = false, label = 'solved' }) {
+  let start;
+  let end;
+  if (rolling) {
+    const now = new Date();
+    end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+    start = new Date(end.getTime() - 365 * 86400000);
+  } else {
+    const y = year || new Date().getFullYear();
+    start = new Date(Date.UTC(y, 0, 1));
+    end = new Date(Date.UTC(y + 1, 0, 1));
+  }
 
   // Pad first column so weeks start on Monday.
   const firstOffset = (start.getUTCDay() + 6) % 7;
@@ -27,6 +35,7 @@ export default function Heatmap({ counts = {}, year }) {
   };
 
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const ariaUnit = label === 'solved' ? 'problems solved' : label;
 
   return (
     <div className="overflow-x-auto pb-2 touch-pan-x overscroll-x-contain">
@@ -52,9 +61,9 @@ export default function Heatmap({ counts = {}, year }) {
               ) : (
                 <div
                   key={day}
-                  title={`${day}: ${counts[day] || 0} solved`}
+                  title={`${day}: ${counts[day] || 0} ${label}`}
                   className={`w-3 h-3 rounded-sm transition-opacity hover:opacity-75 cursor-default ${colorClass(counts[day] || 0)}`}
-                  aria-label={`${day}: ${counts[day] || 0} problems solved`}
+                  aria-label={`${day}: ${counts[day] || 0} ${ariaUnit}`}
                 />
               )
             )}

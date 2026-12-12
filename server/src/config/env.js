@@ -40,4 +40,7 @@ export const env = {
   get isProd() {
     return (process.env.NODE_ENV || 'development') === 'production';
   },
+  get GITHUB_TOKEN() {
+    return process.env.GITHUB_TOKEN || '';
+  },
 };

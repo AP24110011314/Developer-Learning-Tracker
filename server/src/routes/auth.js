@@ -4,6 +4,7 @@ import { validate } from '../middleware/validate.js';
 import { requireAuth } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
 import { isValidTimeZone } from '../services/streak.js';
+import { isValidGithubHandleInput } from '../services/handles.js';
 import * as ctrl from '../controllers/authController.js';
 
 const router = Router();
@@ -32,6 +33,11 @@ const updateMeSchema = z.object({
       .object({
         leetcode: z.string().max(100).optional(),
         codeforces: z.string().max(100).optional(),
+        github: z
+          .string()
+          .max(200)
+          .refine(isValidGithubHandleInput, 'Invalid GitHub username or profile URL')
+          .optional(),
       })
       .optional(),
     privacy: z
@@ -39,6 +45,7 @@ const updateMeSchema = z.object({
         profilePublic: z.boolean().optional(),
         showHeatmap: z.boolean().optional(),
         showProjects: z.boolean().optional(),
+        showGithub: z.boolean().optional(),
       })
       .optional(),
   }),

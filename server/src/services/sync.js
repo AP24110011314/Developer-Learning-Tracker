@@ -1,8 +1,10 @@
 import { Problem } from '../models/Problem.js';
 import { PlatformStats } from '../models/PlatformStats.js';
+import { GithubStats } from '../models/GithubStats.js';
 import { User } from '../models/User.js';
 import { fetchCodeforces } from './codeforces.js';
 import { fetchLeetcode } from './leetcode.js';
+import { fetchGithub } from './github.js';
 import { normalizeHandle } from './handles.js';
 
 /** Upsert synced problems so reruns never create duplicates, and repair pending details. */
@@ -85,6 +87,17 @@ export async function syncLeetcodeForUser(userId) {
   const { upserted } = await upsertProblems(userId, problems);
   const platformStats = await saveStats(userId, 'leetcode', stats, problems);
   return { platform: 'leetcode', handle, imported: problems.length, newProblems: upserted, stats: platformStats };
+}
+
+export async function syncGithubForUser(userId) {
+  const handle = await handleOf(userId, 'github');
+  const data = await fetchGithub(handle);
+  const githubStats = await GithubStats.findOneAndUpdate(
+    { user: userId },
+    { $set: { ...data, lastSyncedAt: new Date() } },
+    { new: true, upsert: true }
+  ).lean();
+  return { platform: 'github', handle: githubStats.username, stats: githubStats };
 }
 
 export async function getSyncStatus(userId) {

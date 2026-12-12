@@ -15,8 +15,17 @@ const projectSchema = new mongoose.Schema(
     },
     learnings: { type: String, default: '', maxlength: 5000 },
     featured: { type: Boolean, default: false },
+    githubRepoId: { type: Number, default: undefined },
   },
   { timestamps: true }
+);
+
+projectSchema.index(
+  { user: 1, githubRepoId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { githubRepoId: { $type: 'number' } },
+  }
 );
 
 export const Project = mongoose.model('Project', projectSchema);

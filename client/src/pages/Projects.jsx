@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { Plus, Edit3, Trash2, GitBranch, Globe, Star, Code2, Layers } from 'lucide-react';
+import { Plus, Edit3, Trash2, GitBranch, Globe, Star, Code2, Search, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../api.js';
 import useDocumentTitle from '../hooks/useDocumentTitle.js';
 import { isSafeHttpUrl } from '../utils/url.js';
@@ -132,6 +133,16 @@ export default function Projects() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  // GitHub import modal state
+  const [ghModalOpen, setGhModalOpen] = useState(false);
+  const [ghRepos, setGhRepos] = useState([]);
+  const [ghLoading, setGhLoading] = useState(false);
+  const [ghError, setGhError] = useState('');
+  const [ghSearch, setGhSearch] = useState('');
+  const [ghIncludeForks, setGhIncludeForks] = useState(false);
+  const [ghSelectedIds, setGhSelectedIds] = useState(new Set());
+  const [ghImporting, setGhImporting] = useState(false);
+
   const fetchProjects = async () => {
     setLoading(true);
     try {
@@ -209,6 +220,72 @@ export default function Projects() {
     }
   };
 
+  const loadGithubRepos = async (includeForksVal = ghIncludeForks) => {
+    setGhLoading(true);
+    setGhError('');
+    try {
+      const { data } = await api.get('/github/repos', {
+        params: { includeForks: includeForksVal ? 'true' : 'false' },
+      });
+      setGhRepos(data.repos || []);
+    } catch (err) {
+      setGhRepos([]);
+      setGhError(err.response?.data?.message || 'Failed to load GitHub repositories');
+    } finally {
+      setGhLoading(false);
+    }
+  };
+
+  const openGithubImport = () => {
+    setGhSearch('');
+    setGhSelectedIds(new Set());
+    setGhModalOpen(true);
+    loadGithubRepos(ghIncludeForks);
+  };
+
+  const toggleIncludeForks = (checked) => {
+    setGhIncludeForks(checked);
+    setGhSelectedIds(new Set());
+    loadGithubRepos(checked);
+  };
+
+  const toggleSelectRepo = (repoId) => {
+    setGhSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(repoId)) next.delete(repoId);
+      else next.add(repoId);
+      return next;
+    });
+  };
+
+  const importSelectedRepos = async () => {
+    if (ghSelectedIds.size === 0) return;
+    setGhImporting(true);
+    try {
+      const { data } = await api.post('/github/import', { repoIds: Array.from(ghSelectedIds) });
+      toast.success(
+        `Imported ${data.imported} ${data.imported === 1 ? 'repository' : 'repositories'}` +
+        (data.skippedExisting ? ` (${data.skippedExisting} already imported)` : '')
+      );
+      setGhModalOpen(false);
+      fetchProjects();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Import failed');
+    } finally {
+      setGhImporting(false);
+    }
+  };
+
+  const filteredGhRepos = ghRepos.filter((r) => {
+    if (!ghSearch.trim()) return true;
+    const q = ghSearch.trim().toLowerCase();
+    return (
+      r.name.toLowerCase().includes(q) ||
+      (r.description || '').toLowerCase().includes(q) ||
+      (r.language || '').toLowerCase().includes(q)
+    );
+  });
+
   const featured = projects.filter((p) => p.featured);
   const rest = projects.filter((p) => !p.featured);
 
@@ -219,9 +296,14 @@ export default function Projects() {
           <h1 className="text-2xl font-extrabold text-[var(--text-primary)]">Projects</h1>
           <p className="text-sm text-[var(--text-muted)] mt-0.5">{projects.length} projects · {featured.length} featured</p>
         </div>
-        <Button onClick={openAdd} id="add-project-btn" className="self-start sm:self-auto">
-          <Plus size={16} /> Add Project
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={openGithubImport} id="import-github-btn">
+            <GitBranch size={16} /> Import from GitHub
+          </Button>
+          <Button onClick={openAdd} id="add-project-btn">
+            <Plus size={16} /> Add Project
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -366,6 +448,115 @@ export default function Projects() {
         <div className="flex gap-3 justify-end">
           <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Cancel</Button>
           <Button variant="danger" onClick={confirmDelete}>Delete</Button>
+        </div>
+      </Modal>
+
+      <Modal open={ghModalOpen} onClose={() => setGhModalOpen(false)} title="Import from GitHub" size="lg">
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="relative flex-1">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
+              <input
+                id="github-repo-search"
+                type="text"
+                value={ghSearch}
+                onChange={(e) => setGhSearch(e.target.value)}
+                placeholder="Search repositories by name, description, or language…"
+                className="w-full h-9 pl-9 pr-3 bg-[var(--bg-input)] border border-[var(--border)] rounded-lg text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-primary-500"
+              />
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={ghIncludeForks}
+                onChange={(e) => toggleIncludeForks(e.target.checked)}
+                className="rounded border-[var(--border)]"
+              />
+              Include forks
+            </label>
+          </div>
+
+          {ghLoading ? (
+            <div className="space-y-2 py-2">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
+            </div>
+          ) : ghError ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-2 text-xs text-rose-700">
+              <p className="font-medium">{ghError}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => loadGithubRepos(ghIncludeForks)}>
+                  <RefreshCw size={13} /> Retry
+                </Button>
+                <Link to="/settings">
+                  <Button size="sm" variant="secondary">Go to Settings</Button>
+                </Link>
+              </div>
+            </div>
+          ) : filteredGhRepos.length === 0 ? (
+            <EmptyState
+              icon={ghSearch ? 'search' : 'empty'}
+              title={ghSearch ? 'No matching repositories' : 'No public repositories found'}
+              description={ghSearch ? 'Try a different search term.' : 'No non-fork public repositories were found for your saved GitHub handle.'}
+            />
+          ) : (
+            <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+              {filteredGhRepos.map((repo) => {
+                const checked = repo.imported || ghSelectedIds.has(repo.repoId);
+                return (
+                  <label
+                    key={repo.repoId}
+                    className={`flex items-start gap-3 p-3 transition-colors ${
+                      repo.imported ? 'bg-[var(--bg-input)]/60 opacity-75 cursor-default' : 'hover:bg-[var(--bg-card-hover)] cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={repo.imported}
+                      checked={checked}
+                      onChange={() => toggleSelectRepo(repo.repoId)}
+                      className="mt-0.5 rounded border-[var(--border)] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--text-primary)] truncate">{repo.name}</span>
+                        {repo.fork && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--bg-input)] text-[var(--text-muted)]">Fork</span>
+                        )}
+                        {repo.imported && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">Already imported</span>
+                        )}
+                      </div>
+                      {repo.description && (
+                        <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{repo.description}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-muted)]">
+                        {repo.language && <span>{repo.language}</span>}
+                        <span className="inline-flex items-center gap-1"><Star size={11} /> {repo.stars}</span>
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+            <span className="text-xs text-[var(--text-muted)]">
+              {ghSelectedIds.size} {ghSelectedIds.size === 1 ? 'repository' : 'repositories'} selected
+            </span>
+            <div className="flex gap-2 justify-end">
+              <Button type="button" variant="secondary" onClick={() => setGhModalOpen(false)}>Cancel</Button>
+              <Button
+                type="button"
+                id="confirm-github-import-btn"
+                loading={ghImporting}
+                disabled={ghSelectedIds.size === 0}
+                onClick={importSelectedRepos}
+              >
+                Import {ghSelectedIds.size > 0 ? ghSelectedIds.size : ''} Selected
+              </Button>
+            </div>
+          </div>
         </div>
       </Modal>
     </div>
